@@ -1,5 +1,5 @@
 const { pool } = require('../config/database');
-const { getLabourRate } = require('../utils/rateResolver');
+const Labour = require('./Labour');
 
 class Attendance {
   
@@ -50,21 +50,8 @@ class Attendance {
   const otHajri = otHrs / 8;
   const totalHajri = regularHajri + otHajri;
 
-  // 🔥 CATEGORY RATE SEEDHA LO (koi site-rate nahi)
-  const [labourRate] = await pool.query(
-    `SELECT lc.company_rate_8hr, lc.company_ot_rate_hr,
-            lc.our_rate_8hr, lc.our_ot_rate_hr
-     FROM labour l
-     JOIN labour_categories lc ON l.category_id = lc.id
-     WHERE l.id = ?`,
-    [labour_id]
-  );
-
-  if (!labourRate.length) {
-    throw new Error(`Labour ka rate nahi mila (ID: ${labour_id})`);
-  }
-
-  const rates = labourRate[0];
+  // Labour-wise rates (set at registration)
+  const rates = await Labour.getRates(labour_id);
   const companyBill = (regularHajri * rates.company_rate_8hr) + (otHrs * rates.company_ot_rate_hr);
   const ourPayment = (regularHajri * rates.our_rate_8hr) + (otHrs * rates.our_ot_rate_hr);
   const profit = companyBill - ourPayment;
@@ -121,16 +108,7 @@ static async finalizeAttendance(data) {
   const regHrs = regular_hours || 0;
   const otHrs = overtime_hours || 0;
 
-  const [labourRate] = await pool.query(
-    `SELECT lc.company_rate_8hr, lc.company_ot_rate_hr,
-            lc.our_rate_8hr, lc.our_ot_rate_hr
-     FROM labour l
-     JOIN labour_categories lc ON l.category_id = lc.id
-     WHERE l.id = ?`,
-    [labour_id]
-  );
-  if (!labourRate.length) throw new Error('Labour rate not found');
-  const rates = labourRate[0];
+  const rates = await Labour.getRates(labour_id);
 
   const regularHajri = regHrs / 8;
   const otHajri = otHrs / 8;

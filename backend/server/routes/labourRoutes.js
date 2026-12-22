@@ -2,6 +2,15 @@ const express = require('express');
 const router = express.Router();
 const { authenticate, authorize } = require('../middleware/auth');
 
+// Validation errors (err.status = 400) go to the user as-is; anything else is logged
+const sendLabourError = (res, err) => {
+  if (err.status === 400) {
+    return res.status(400).json({ success: false, error: err.message });
+  }
+  console.error('Labour error:', err);
+  res.status(500).json({ success: false, error: 'Server error. Please try again.' });
+};
+
 // ============ LABOUR CRUD ============
 router.post('/register', authenticate, authorize('SUPER_ADMIN', 'ADMIN'), async (req, res) => {
   try {
@@ -14,11 +23,7 @@ router.post('/register', authenticate, authorize('SUPER_ADMIN', 'ADMIN'), async 
     );
     res.status(201).json({ success: true, data: result, message: 'Labour registered successfully' });
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-    const msg = err.message.includes('already registered')
-    ? err.message
-    : 'Server error. Please try again.';
-  res.status(400).json({ success: false, error: msg });
+    sendLabourError(res, err);
   }
 });
 
@@ -181,7 +186,7 @@ router.put('/update/:id', authenticate, authorize('SUPER_ADMIN', 'ADMIN'), async
     await Labour.update(req.params.id, req.body);
     res.json({ success: true, message: 'Labour updated successfully!' });
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
+    sendLabourError(res, err);
   }
 });
 

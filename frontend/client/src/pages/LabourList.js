@@ -23,7 +23,8 @@ const LabourList = () => {
   const [openEdit, setOpenEdit] = useState(false);
 const [editForm, setEditForm] = useState({
   name: '', mobile: '', aadhar_no: '', address: '',
-  category_id: '', site_id: '', emergency_contact: ''
+  category_id: '', site_id: '', emergency_contact: '',
+  company_rate_8hr: '', our_rate_8hr: '', company_ot_rate_hr: '', our_ot_rate_hr: ''
 });
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState('');
@@ -108,11 +109,15 @@ const [error, setError] = useState('');
   setEditForm({
     name: lab.name || '',
     mobile: lab.mobile || '',
-    aadhar_no: lab.aadhar_no || '',
+    aadhar_no: '', // blank = keep existing (server never sends the full number)
     address: lab.address || '',
     category_id: lab.category_id || '',
     site_id: lab.site_id || '',
-    emergency_contact: lab.emergency_contact || ''
+    emergency_contact: lab.emergency_contact || '',
+    company_rate_8hr: lab.company_rate_8hr ?? '',
+    our_rate_8hr: lab.our_rate_8hr ?? '',
+    company_ot_rate_hr: lab.company_ot_rate_hr ?? '',
+    our_ot_rate_hr: lab.our_ot_rate_hr ?? ''
   });
   setOpenEdit(true);
 };
@@ -423,8 +428,13 @@ const handleExportPDF = () => {
               <Grid item xs={6}><Typography variant="body2" color="text.secondary">Mobile</Typography><Typography>{selectedLabour.mobile || '-'}</Typography></Grid>
               <Grid item xs={6}><Typography variant="body2" color="text.secondary">Category</Typography><Typography>{selectedLabour.category_name}</Typography></Grid>
               <Grid item xs={6}><Typography variant="body2" color="text.secondary">Site</Typography><Typography>{selectedLabour.site_name}</Typography></Grid>
-              <Grid item xs={6}><Typography variant="body2" color="text.secondary">Company Rate</Typography><Typography>₹{selectedLabour.company_rate_8hr}</Typography></Grid>
-              <Grid item xs={6}><Typography variant="body2" color="text.secondary">Our Rate</Typography><Typography>₹{selectedLabour.our_rate_8hr}</Typography></Grid>
+              <Grid item xs={6}><Typography variant="body2" color="text.secondary">Aadhar</Typography><Typography>{selectedLabour.aadhar_masked || '-'}</Typography></Grid>
+              <Grid item xs={6}><Typography variant="body2" color="text.secondary">Emergency Contact</Typography><Typography>{selectedLabour.emergency_contact || '-'}</Typography></Grid>
+              <Grid item xs={6}><Typography variant="body2" color="text.secondary">Company Rate (8 ghante)</Typography><Typography>₹{selectedLabour.company_rate_8hr}</Typography></Grid>
+              <Grid item xs={6}><Typography variant="body2" color="text.secondary">Hamara Rate (8 ghante)</Typography><Typography>₹{selectedLabour.our_rate_8hr}</Typography></Grid>
+              <Grid item xs={6}><Typography variant="body2" color="text.secondary">Company OT/ghanta</Typography><Typography>₹{selectedLabour.company_ot_rate_hr}</Typography></Grid>
+              <Grid item xs={6}><Typography variant="body2" color="text.secondary">Hamara OT/ghanta</Typography><Typography>₹{selectedLabour.our_ot_rate_hr}</Typography></Grid>
+              <Grid item xs={12}><Typography variant="body2" color="text.secondary">Profit per hajri</Typography><Typography fontWeight="bold" color="success.main">₹{(Number(selectedLabour.company_rate_8hr) - Number(selectedLabour.our_rate_8hr)).toFixed(2)}</Typography></Grid>
               <Grid item xs={12}><Typography variant="body2" color="text.secondary">Address</Typography><Typography>{selectedLabour.address || '-'}</Typography></Grid>
             </Grid>
           )}
@@ -456,9 +466,10 @@ const handleExportPDF = () => {
       </Grid>
       <Grid item xs={12} sm={6}>
         <TextField
-          fullWidth label="Aadhar" value={editForm.aadhar_no}
+          fullWidth label="Naya Aadhar (badalna ho to)" value={editForm.aadhar_no}
           onChange={(e) => setEditForm({ ...editForm, aadhar_no: e.target.value })}
-          inputProps={{ maxLength: 12 }}
+          inputProps={{ maxLength: 14, inputMode: 'numeric' }}
+          helperText={`Abhi: ${selectedLabour?.aadhar_masked || 'nahi hai'}. Khaali chhodo to wahi rahega.`}
         />
       </Grid>
       <Grid item xs={12} sm={6}>
@@ -493,6 +504,25 @@ const handleExportPDF = () => {
           fullWidth label="Address" multiline rows={2} value={editForm.address}
           onChange={(e) => setEditForm({ ...editForm, address: e.target.value })}
         />
+      </Grid>
+      {[
+        ['company_rate_8hr', 'Company Rate (8 ghante)'],
+        ['our_rate_8hr', 'Hamara Rate (8 ghante)'],
+        ['company_ot_rate_hr', 'Company OT/ghanta'],
+        ['our_ot_rate_hr', 'Hamara OT/ghanta'],
+      ].map(([field, label]) => (
+        <Grid item xs={6} key={field}>
+          <TextField
+            fullWidth type="number" label={`${label} ₹`} value={editForm[field]}
+            onChange={(e) => setEditForm({ ...editForm, [field]: e.target.value })}
+            inputProps={{ min: 0, step: '0.01', inputMode: 'decimal' }}
+          />
+        </Grid>
+      ))}
+      <Grid item xs={12}>
+        <Typography variant="caption" color="text.secondary">
+          Rate badalne se sirf aage ki attendance par asar padega. Purani attendance ka hisaab waisa hi rahega.
+        </Typography>
       </Grid>
     </Grid>
   </DialogContent>
