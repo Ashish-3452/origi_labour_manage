@@ -1,7 +1,8 @@
+// Load .env first: config/database.js reads process.env when it is required
+require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
-const dotenv = require('dotenv');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const { testConnection } = require('./config/database');
@@ -24,8 +25,6 @@ const SiteCategoryRate = require('./models/SiteCategoryRate');
 const FoodAdvance = require('./models/FoodAdvance');
 const Bill = require('./models/Bill');
 const BillPayment = require('./models/BillPayment');
-// Load environment variables
-dotenv.config();
 
 const app = express();
 
@@ -36,7 +35,7 @@ app.set('trust proxy', 1);
 
 // CORS
 app.use(cors({
-  origin: ['http://localhost:3000', 'http://localhost:3001', 'https://labourbhai.online'],
+  origin: ['http://localhost:3000', 'http://localhost:3001', 'https://labourbhai.online', 'https://www.labourbhai.online'],
   credentials: true
 }));
 
