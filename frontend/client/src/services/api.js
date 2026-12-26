@@ -60,8 +60,50 @@ export const siteRateAPI = {
 
 // Payment APIs
 export const paymentAPI = {
-  getAllHistory: () => api.get('/payments/all-history'),
+  giveAdvance: (data) => api.post('/payments/advance', data),
+  getAllHistory: (params) => api.get('/payments/all-history', { params }),
   getLabourHistory: (labourId) => api.get(`/payments/history/${labourId}`),
+  getReceiptPdf: (id) => api.get(`/payments/advance/${id}/receipt`, { responseType: 'blob' }),
+  cancelAdvance: (id, reason) => api.post(`/payments/advance/${id}/cancel`, { reason }),
+};
+
+// Fetches an advance receipt PDF. action: 'download' | 'share' | 'open'
+export const handleAdvanceReceipt = async (id, receiptNo, action = 'download') => {
+  const res = await paymentAPI.getReceiptPdf(id);
+  const fileName = `Advance_${String(receiptNo).replace(/\//g, '-')}.pdf`;
+  const blob = new Blob([res.data], { type: 'application/pdf' });
+
+  if (action === 'share') {
+    const file = new File([blob], fileName, { type: 'application/pdf' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: `Advance Receipt ${receiptNo}` });
+        return;
+      } catch (err) {
+        if (err.name === 'AbortError') return; // user closed the share sheet
+        // e.g. NotAllowedError when the tap was too long ago: download instead
+      }
+    }
+    // Sharing not possible: fall back to download
+  }
+
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  if (action === 'open') a.target = '_blank';
+  else a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+};
+
+export const canShareFiles = () => {
+  try {
+    return !!(navigator.canShare && navigator.canShare({ files: [new File([''], 'a.pdf', { type: 'application/pdf' })] }));
+  } catch {
+    return false;
+  }
 };
 
 // Food Advance APIs

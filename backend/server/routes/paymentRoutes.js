@@ -2,72 +2,89 @@ const express = require('express');
 const router = express.Router();
 const { authenticate, authorize } = require('../middleware/auth');
 const { pool } = require('../config/database');
+const Payment = require('../models/Payment');
+const { writeAdvanceReceipt } = require('../utils/advanceReceiptPdf');
+
+// A supervisor with an assigned site only sees and pays labour of that site
+const supervisorSite = (user) =>
+  (user.role === 'SUPERVISOR' && user.assigned_site_id ? user.assigned_site_id : null);
+
+const sendError = (res, err) => {
+  if (err.status === 400) return res.status(400).json({ success: false, error: err.message });
+  console.error('Payment error:', err);
+  res.status(500).json({ success: false, error: 'Server error. Please try again.' });
+};
+
+const logActivity = (req, action, description) => pool.query(
+  'INSERT INTO activity_logs (user_id, action, description, ip_address) VALUES (?, ?, ?, ?)',
+  [req.user.id, action, description, req.ip]
+).catch((e) => console.error('Activity log error:', e.message));
 
 // Give Advance
 router.post('/advance', authenticate, authorize('SUPER_ADMIN', 'ADMIN', 'SUPERVISOR'), async (req, res) => {
   try {
-    const Payment = require('../models/Payment');
-    const result = await Payment.giveAdvance({
-      ...req.body,
-      created_by: req.user.id
-    });
-    
-    // Activity Log
-    await pool.query(
-      'INSERT INTO activity_logs (user_id, action, description, ip_address) VALUES (?, ?, ?, ?)',
-      [req.user.id, 'PAYMENT', `Gave advance of ₹${req.body.amount} to labour ID: ${req.body.labour_id}`, req.ip]
+    const result = await Payment.giveAdvance(
+      { ...req.body, created_by: req.user.id },
+      supervisorSite(req.user)
     );
-    
-    res.json({ success: true, data: result, message: 'Advance payment recorded!' });
+    await logActivity(req, 'PAYMENT', `Advance ₹${req.body.amount} to labour ID ${req.body.labour_id} (${result.receipt_no})`);
+    res.json({ success: true, data: result, message: 'Advance de diya gaya!' });
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
+    sendError(res, err);
   }
 });
 
-// Get Full Advance Payment History (All Labour) - MUST BE FIRST
-router.get('/all-history', authenticate, authorize('SUPER_ADMIN', 'ADMIN'), async (req, res) => {
+// All advances (filter: labour_id). MUST be before /:id style routes.
+router.get('/all-history', authenticate, authorize('SUPER_ADMIN', 'ADMIN', 'SUPERVISOR'), async (req, res) => {
   try {
-    const [rows] = await pool.query(`
-      SELECT p.*, l.name, l.labour_code, lc.category_name
-      FROM payments p
-      JOIN labour l ON p.labour_id = l.id
-      JOIN labour_categories lc ON l.category_id = lc.id
-      WHERE p.payment_type = 'ADVANCE'
-      ORDER BY p.payment_date DESC, p.id DESC
-      LIMIT 200
-    `);
-    
-    const [stats] = await pool.query(`
-      SELECT 
-        SUM(total_amount) as total_given,
-        SUM(advance_deducted) as total_recovered,
-        SUM(total_amount - advance_deducted) as total_outstanding
-      FROM payments
-      WHERE payment_type = 'ADVANCE'
-    `);
-    
-    res.json({ 
-      success: true, 
-      data: rows,
-      stats: stats[0] || { total_given: 0, total_recovered: 0, total_outstanding: 0 }
-    });
+    const site_id = supervisorSite(req.user) || req.query.site_id || null;
+    const [data, stats] = await Promise.all([
+      Payment.listAdvances({ labour_id: req.query.labour_id || null, site_id }),
+      Payment.advanceStats(site_id)
+    ]);
+    res.json({ success: true, data, stats });
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
+    sendError(res, err);
   }
 });
 
-// Get Advance History for specific labour - MUST BE AFTER /all-history
-router.get('/history/:labourId', authenticate, authorize('SUPER_ADMIN', 'ADMIN'), async (req, res) => {
+// Advances of one labour
+router.get('/history/:labourId', authenticate, authorize('SUPER_ADMIN', 'ADMIN', 'SUPERVISOR'), async (req, res) => {
   try {
-    const [rows] = await pool.query(
-      `SELECT * FROM payments 
-       WHERE labour_id = ? AND payment_type = 'ADVANCE'
-       ORDER BY payment_date DESC`,
-      [req.params.labourId]
-    );
-    res.json({ success: true, data: rows });
+    const data = await Payment.listAdvances({ labour_id: req.params.labourId, site_id: supervisorSite(req.user) });
+    res.json({ success: true, data });
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
+    sendError(res, err);
+  }
+});
+
+// Advance receipt PDF
+router.get('/advance/:id/receipt', authenticate, authorize('SUPER_ADMIN', 'ADMIN', 'SUPERVISOR'), async (req, res) => {
+  try {
+    const adv = await Payment.getAdvance(req.params.id);
+    if (!adv) return res.status(404).json({ success: false, error: 'Advance nahi mila' });
+    const site = supervisorSite(req.user);
+    if (site && Number(adv.site_id) !== Number(site)) {
+      return res.status(403).json({ success: false, error: 'Ye receipt aapki site ki nahi hai' });
+    }
+
+    const file = `Advance_${adv.receipt_no.replace(/\//g, '-')}_${adv.labour_code}.pdf`;
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${file}"`);
+    writeAdvanceReceipt(adv, res);
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+// Cancel a wrong advance (admin only). The record and receipt stay, marked CANCELLED.
+router.post('/advance/:id/cancel', authenticate, authorize('SUPER_ADMIN', 'ADMIN'), async (req, res) => {
+  try {
+    await Payment.cancelAdvance(req.params.id, req.body.reason, req.user.id);
+    await logActivity(req, 'PAYMENT_CANCEL', `Advance ID ${req.params.id} cancelled: ${req.body.reason}`);
+    res.json({ success: true, message: 'Advance cancel ho gaya' });
+  } catch (err) {
+    sendError(res, err);
   }
 });
 
