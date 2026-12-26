@@ -23,6 +23,8 @@ import ProtectedRoute from './components/ProtectedRoute';
 import LabourSiteRates from './pages/LabourSiteRates';
 import AttendanceReport from './pages/AttendanceReport';
 import AdvanceHistory from './pages/AdvanceHistory';
+import LabourBalance from './pages/LabourBalance';
+import SettlementHistory from './pages/SettlementHistory';
 import FoodAdvance from './pages/FoodAdvance';
 import BillManagement from './pages/BillManagement';
 import BillSummary from './pages/BillSummary';
@@ -180,6 +182,18 @@ function App() {
 <Route path="/attendance/report" element={
   <ProtectedRoute>
     <AttendanceReport />
+  </ProtectedRoute>
+} />
+
+<Route path="/labour/balance" element={
+  <ProtectedRoute>
+    <LabourBalance />
+  </ProtectedRoute>
+} />
+
+<Route path="/settlements/history" element={
+  <ProtectedRoute>
+    <SettlementHistory />
   </ProtectedRoute>
 } />
 

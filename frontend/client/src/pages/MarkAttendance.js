@@ -95,7 +95,8 @@ const MarkAttendance = () => {
   // Rows marked at another site that day can't be changed from here
   const isOtherSite = (r) => r.attendance_site_id && String(r.attendance_site_id) !== String(siteId);
   // Supervisors can't change a finalized entry; admins can
-  const isLocked = (r) => !canEdit || isOtherSite(r) || (isSupervisor && !!r.is_finalized);
+  // Days already counted in a settlement can't change for anyone
+  const isLocked = (r) => !canEdit || isOtherSite(r) || !!r.settlement_id || (isSupervisor && !!r.is_finalized);
 
   const update = (id, patch) => {
     setEntries((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }));
@@ -314,7 +315,9 @@ const MarkAttendance = () => {
                         </Typography>
                         {other && <Typography variant="caption" color="error" display="block">Is din doosri site par lagi hai</Typography>}
                         {!other && !!r.is_finalized && !dirty && (
-                          <Typography variant="caption" color="success.main" display="block">🔒 Finalized</Typography>
+                          <Typography variant="caption" color="success.main" display="block">
+                            🔒 Finalized{r.settlement_id ? ' · Hisaab ho chuka' : ''}
+                          </Typography>
                         )}
                         {!other && r.attendance_id && !r.is_finalized && !dirty && (
                           <Typography variant="caption" color="warning.main" display="block">Draft: finalize baaki</Typography>

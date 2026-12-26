@@ -16,7 +16,7 @@ const todayIST = () => new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().sl
 const ADVANCE_SELECT = `
   SELECT p.id, p.labour_id, p.total_amount AS amount, p.payment_mode, p.transaction_ref,
          p.receipt_no, p.status, DATE_FORMAT(p.payment_date, '%Y-%m-%d') AS payment_date,
-         p.purpose, p.remarks, p.site_id, p.created_at, p.cancel_reason, p.cancelled_at,
+         p.purpose, p.remarks, p.site_id, p.created_at, p.cancel_reason, p.cancelled_at, p.settlement_id,
          l.name, l.labour_code, l.mobile, l.aadhar_last4,
          lc.category_name, s.site_name, s.location AS site_location,
          u.name AS given_by_name, cu.name AS cancelled_by_name
@@ -141,11 +141,12 @@ class Payment {
     try {
       await conn.beginTransaction();
       const [[p]] = await conn.query(
-        `SELECT id, labour_id, total_amount, status FROM payments
+        `SELECT id, labour_id, total_amount, status, settlement_id FROM payments
          WHERE id = ? AND payment_type = 'ADVANCE' FOR UPDATE`, [id]
       );
       if (!p) throw badRequest('Advance nahi mila');
       if (p.status === 'CANCELLED') throw badRequest('Ye advance pehle hi cancel ho chuka hai');
+      if (p.settlement_id) throw badRequest('Ye advance settlement mein kat chuka hai. Pehle wo settlement cancel karein.');
 
       await conn.query(
         `UPDATE payments SET status = 'CANCELLED', cancel_reason = ?, cancelled_by = ?, cancelled_at = NOW()

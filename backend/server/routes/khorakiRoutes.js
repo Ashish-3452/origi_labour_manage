@@ -2,72 +2,72 @@ const express = require('express');
 const router = express.Router();
 const { authenticate, authorize } = require('../middleware/auth');
 const { pool } = require('../config/database');
+const Khoraki = require('../models/Khoraki');
 
-// Get labour list for khoraki entry (by site and date)
-router.get('/labour-list', authenticate, authorize('SUPER_ADMIN', 'ADMIN', 'SUPERVISOR'), async (req, res) => {
+const todayIST = () => new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+const yesterdayIST = () => {
+  const d = new Date(`${todayIST()}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+};
+
+// Supervisors: own site only, and only today's or yesterday's khoraki
+const accessError = (user, site_id, date) => {
+  if (user.role !== 'SUPERVISOR') return null;
+  if (user.assigned_site_id && Number(site_id) !== Number(user.assigned_site_id)) {
+    return 'Aap sirf apni site ki khoraki de sakte hain';
+  }
+  if (date && date !== todayIST() && date !== yesterdayIST()) {
+    return 'Supervisor sirf aaj aur kal ki khoraki bhar sakta hai. Purani entry Admin badlega.';
+  }
+  return null;
+};
+
+const sendError = (res, err) => {
+  if (err.status === 400) return res.status(400).json({ success: false, error: err.message });
+  console.error('Khoraki error:', err);
+  res.status(500).json({ success: false, error: 'Server error. Please try again.' });
+};
+
+// Entry screen: site labour with the date's khoraki and their last khoraki
+router.get('/sheet', authenticate, authorize('SUPER_ADMIN', 'ADMIN', 'SUPERVISOR'), async (req, res) => {
   try {
     const { site_id, date } = req.query;
-    
-    const [labour] = await pool.query(
-      `SELECT l.id, l.name, l.labour_code, lc.category_name,
-              k.id as khoraki_id, k.total_khoraki as existing_amount
-       FROM labour l
-       JOIN labour_categories lc ON l.category_id = lc.id
-       LEFT JOIN khoraki k ON k.labour_id = l.id AND k.week_start = ?
-       WHERE l.is_active = TRUE AND l.site_id = ?
-       ORDER BY l.name ASC`,
-      [date, site_id]
-    );
+    if (!site_id || !date) return res.status(400).json({ success: false, error: 'site_id aur date chahiye' });
+    const siteErr = accessError(req.user, site_id, null);
+    if (siteErr) return res.status(403).json({ success: false, error: siteErr });
 
-    res.json({ success: true, data: labour });
+    const rows = await Khoraki.getSheet(site_id, date);
+    res.json({
+      success: true,
+      data: rows,
+      can_edit: !accessError(req.user, site_id, date) && date <= todayIST(),
+      today: todayIST(),
+      default_amount: Khoraki.DEFAULT_KHORAKI
+    });
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
+    sendError(res, err);
   }
 });
 
-// Batch Save Khoraki Entries
+// Save a site's khoraki for one date. Amount 0 removes an entry.
 router.post('/batch-save', authenticate, authorize('SUPER_ADMIN', 'ADMIN', 'SUPERVISOR'), async (req, res) => {
   try {
     const { site_id, date, entries } = req.body;
-    
-    if (!site_id || !date || !Array.isArray(entries) || entries.length === 0) {
-      return res.status(400).json({ success: false, error: 'Invalid data' });
-    }
+    const accErr = accessError(req.user, site_id, date);
+    if (accErr) return res.status(403).json({ success: false, error: accErr });
 
-    const receipt_no_prefix = 'KHO-' + Date.now().toString(36).toUpperCase();
-    let savedCount = 0;
+    const result = await Khoraki.saveBatch({ site_id, date, entries, given_by: req.user.id });
+    pool.query(
+      'INSERT INTO activity_logs (user_id, action, description, ip_address) VALUES (?, ?, ?, ?)',
+      [req.user.id, 'KHORAKI', `Khoraki ${date}, site ${site_id}: ${result.saved} labour, ₹${result.total}`, req.ip]
+    ).catch((e) => console.error('Activity log error:', e.message));
 
-    for (let i = 0; i < entries.length; i++) {
-      const { labour_id, amount } = entries[i];
-      
-      if (!labour_id || amount === undefined || amount === '') continue;
-
-      const receipt_no = `${receipt_no_prefix}-${i + 1}`;
-      const net_payable = parseFloat(amount);
-
-      // Upsert khoraki entry (same date + labour = update, else insert)
-      await pool.query(
-        `INSERT INTO khoraki (labour_id, week_start, week_end, total_khoraki, advance_deducted, net_payable, paid_date, receipt_no, status)
-         VALUES (?, ?, ?, ?, 0, ?, CURDATE(), ?, 'PAID')
-         ON DUPLICATE KEY UPDATE
-           total_khoraki = VALUES(total_khoraki),
-           net_payable = VALUES(net_payable),
-           paid_date = CURDATE(),
-           receipt_no = VALUES(receipt_no)`,
-        [labour_id, date, date, amount, net_payable, receipt_no]
-      );
-      savedCount++;
-    }
-
-    res.json({ 
-      success: true, 
-      message: `Khoraki saved for ${savedCount} labour!`,
-      saved: savedCount 
-    });
-
+    const parts = [`${result.saved} labour ki khoraki save ho gayi (₹${result.total.toLocaleString('en-IN')})`];
+    if (result.removed) parts.push(`${result.removed} entry hatayi gayi`);
+    res.json({ success: true, data: result, message: parts.join(', ') });
   } catch (err) {
-    console.error('Batch khoraki error:', err);
-    res.status(500).json({ success: false, error: err.message });
+    sendError(res, err);
   }
 });
 

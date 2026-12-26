@@ -9,7 +9,8 @@ import {
   Dashboard as DashboardIcon, People, TrendingDown, Assignment, Payment,
   Restaurant, Settings, Menu as MenuIcon,
   Logout, Notifications, TrendingUp, Business, PersonAdd, Calculate, PictureAsPdf,
-  SupervisorAccount, Category, History, Assessment,Refresh,Receipt
+  SupervisorAccount, Category, History, Assessment, Refresh, Receipt,
+  AccountBalanceWallet, Handshake
 } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import api from '../services/api';
@@ -141,6 +142,8 @@ const Dashboard = () => {
     { text: 'Attendance', icon: <Assignment />, path: '/attendance/mark' },
     { text: 'Advance Payment', icon: <Payment />, path: '/payments/advance' },
     { text: 'Khoraki', icon: <Restaurant />, path: '/khoraki' },
+    { text: 'Labour Balance', icon: <AccountBalanceWallet />, path: '/labour/balance', adminOnly: true },
+    { text: 'Settlement History', icon: <Handshake />, path: '/settlements/history', adminOnly: true },
     { text: 'Theka Work', icon: <Calculate />, path: '/theka' },
     { text: 'Profit & Loss', icon: <TrendingUp />, path: '/profit' },
     { text: 'Bill Generation', icon: <PictureAsPdf />, path: '/bills' },
@@ -204,7 +207,7 @@ const Dashboard = () => {
         overflowY: 'auto',
         '&::-webkit-scrollbar': { width: '4px' }
       }}>
-        {menuItems.map((item) => (
+        {menuItems.filter((item) => !item.adminOnly || user?.role !== 'SUPERVISOR').map((item) => (
           <ListItem
             button
             key={item.text}

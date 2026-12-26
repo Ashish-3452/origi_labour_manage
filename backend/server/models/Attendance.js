@@ -60,6 +60,16 @@ const calculate = (rates, { absent, regular_hours, overtime_hours }) => {
   };
 };
 
+// Rows counted in a settlement are frozen
+const assertNotSettled = async (labour_id, date) => {
+  const [rows] = await pool.query(
+    'SELECT settlement_id FROM attendance WHERE labour_id = ? AND date = ?', [labour_id, date]
+  );
+  if (rows.length && rows[0].settlement_id) {
+    throw badRequest('Is din ka hisaab (settlement) ho chuka hai, attendance badal nahi sakti');
+  }
+};
+
 const UPSERT_SQL = `
   INSERT INTO attendance (labour_id, date, site_id, regular_hours, overtime_hours,
     regular_hajri, ot_hajri, total_hajri, company_bill, our_payment, profit,
@@ -131,6 +141,7 @@ class Attendance {
   static async markAttendance(data) {
     const { labour_id, date, site_id, marked_by } = data;
     checkDate(date);
+    await assertNotSettled(labour_id, date);
     const rates = await Labour.getRates(labour_id);
     const calc = calculate(rates, data);
     await pool.query(UPSERT_SQL, upsertParams(labour_id, date, site_id, calc, data.remarks, marked_by, true));
@@ -150,6 +161,23 @@ class Attendance {
 
     const sheet = await this.getSheet(site_id, date);
     const sheetById = new Map(sheet.map((r) => [r.labour_id, r]));
+
+    // Settled rows are frozen: an unchanged copy is skipped, a change is refused
+    const sameHours = (e, r) => {
+      const reg = e.absent ? 0 : Number(e.regular_hours ?? MAX_REGULAR_HOURS);
+      const ot = e.absent ? 0 : Number(e.overtime_hours ?? 0);
+      return reg === Number(r.regular_hours) && ot === Number(r.overtime_hours);
+    };
+    const changedSettled = [];
+    entries = entries.filter((e) => {
+      const r = sheetById.get(Number(e.labour_id));
+      if (!r || !r.settlement_id) return true;
+      if (!sameHours(e, r)) changedSettled.push(r.name);
+      return false;
+    });
+    if (changedSettled.length) {
+      throw badRequest(`${changedSettled.join(', ')} ka is din ka hisaab (settlement) ho chuka hai, attendance badal nahi sakti`);
+    }
 
     if (lockFinalized) {
       const locked = entries
@@ -172,10 +200,10 @@ class Attendance {
     }
 
     const ids = [...new Set(entries.map((e) => Number(e.labour_id)))];
-    const [rateRows] = await pool.query(
+    const [rateRows] = ids.length ? await pool.query(
       `SELECT id, name, company_rate_8hr, our_rate_8hr, company_ot_rate_hr, our_ot_rate_hr
        FROM labour WHERE id IN (?)`, [ids]
-    );
+    ) : [[]];
     const ratesById = new Map(rateRows.map((r) => [r.id, r]));
 
     // Validate everything before writing anything
@@ -254,9 +282,10 @@ class Attendance {
     const { labour_id, date, marked_by } = data;
     checkDate(date);
     const [existing] = await pool.query(
-      'SELECT site_id FROM attendance WHERE labour_id = ? AND date = ?', [labour_id, date]
+      'SELECT site_id, settlement_id FROM attendance WHERE labour_id = ? AND date = ?', [labour_id, date]
     );
     if (!existing.length) throw badRequest('Is din ki attendance pehle se nahi lagi hai');
+    if (existing[0].settlement_id) throw badRequest('Is din ka hisaab (settlement) ho chuka hai, attendance badal nahi sakti');
 
     const rates = await Labour.getRates(labour_id);
     const calc = calculate(rates, { ...data, absent: data.status === 'absent' });
@@ -272,7 +301,7 @@ class Attendance {
     const [rows] = await pool.query(
       `SELECT l.id AS labour_id, l.name, l.labour_code, lc.category_name,
               a.id AS attendance_id, a.regular_hours, a.overtime_hours, a.total_hajri,
-              a.status, a.remarks, a.is_finalized, a.site_id AS attendance_site_id
+              a.status, a.remarks, a.is_finalized, a.site_id AS attendance_site_id, a.settlement_id
        FROM labour l
        LEFT JOIN labour_categories lc ON l.category_id = lc.id
        LEFT JOIN attendance a ON a.labour_id = l.id AND a.date = ?

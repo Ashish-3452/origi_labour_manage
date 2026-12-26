@@ -67,17 +67,40 @@ export const paymentAPI = {
   cancelAdvance: (id, reason) => api.post(`/payments/advance/${id}/cancel`, { reason }),
 };
 
+// Khoraki APIs
+export const khorakiAPI = {
+  getSheet: (site_id, date) => api.get('/khoraki/sheet', { params: { site_id, date } }),
+  saveBatch: (data) => api.post('/khoraki/batch-save', data),
+};
+
+// Settlement / labour balance APIs (admin only)
+export const settlementAPI = {
+  getBalances: (params) => api.get('/settlements/balances', { params }),
+  getBalance: (labourId, params) => api.get(`/settlements/balance/${labourId}`, { params }),
+  settle: (data) => api.post('/settlements', data),
+  list: (params) => api.get('/settlements', { params }),
+  getReceiptPdf: (id) => api.get(`/settlements/${id}/receipt`, { responseType: 'blob' }),
+  cancel: (id, reason) => api.post(`/settlements/${id}/cancel`, { reason }),
+};
+
 // Fetches an advance receipt PDF. action: 'download' | 'share' | 'open'
-export const handleAdvanceReceipt = async (id, receiptNo, action = 'download') => {
-  const res = await paymentAPI.getReceiptPdf(id);
-  const fileName = `Advance_${String(receiptNo).replace(/\//g, '-')}.pdf`;
+export const handleAdvanceReceipt = (id, receiptNo, action = 'download') =>
+  handleReceiptPdf(() => paymentAPI.getReceiptPdf(id), 'Advance', receiptNo, action);
+
+export const handleSettlementReceipt = (id, receiptNo, action = 'download') =>
+  handleReceiptPdf(() => settlementAPI.getReceiptPdf(id), 'Settlement', receiptNo, action);
+
+// Downloads, opens or shares (WhatsApp etc.) a receipt PDF
+const handleReceiptPdf = async (fetchPdf, kind, receiptNo, action) => {
+  const res = await fetchPdf();
+  const fileName = `${kind}_${String(receiptNo).replace(/\//g, '-')}.pdf`;
   const blob = new Blob([res.data], { type: 'application/pdf' });
 
   if (action === 'share') {
     const file = new File([blob], fileName, { type: 'application/pdf' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       try {
-        await navigator.share({ files: [file], title: `Advance Receipt ${receiptNo}` });
+        await navigator.share({ files: [file], title: `${kind} Receipt ${receiptNo}` });
         return;
       } catch (err) {
         if (err.name === 'AbortError') return; // user closed the share sheet

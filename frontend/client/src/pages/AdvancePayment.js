@@ -4,7 +4,7 @@ import {
   Autocomplete, InputAdornment, Dialog, DialogTitle, DialogContent, DialogActions, Stack
 } from '@mui/material';
 import { Payment, ArrowBack, PictureAsPdf, Share, History, Add } from '@mui/icons-material';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { labourAPI, paymentAPI, handleAdvanceReceipt, canShareFiles } from '../services/api';
 
 const PURPOSES = ['Ghar bhejne ke liye', 'Ilaaj / Dawai', 'Shaadi', 'Tyohar', 'Kiraya', 'Kharcha', 'Safar / Ghar jaana'];
@@ -29,8 +29,16 @@ const AdvancePayment = () => {
   const [done, setDone] = useState(null); // { id, receipt_no, name, amount }
   const [error, setError] = useState('');
 
+  const [searchParams] = useSearchParams();
+  const preselectId = searchParams.get('labour_id');
+
   const loadLabour = () => labourAPI.getAll()
-    .then((res) => setLabour(res.data.data))
+    .then((res) => {
+      setLabour(res.data.data);
+      // Opened from Labour Balance with ?labour_id=: pick that labour
+      const pick = preselectId && res.data.data.find((l) => String(l.id) === String(preselectId));
+      if (pick) setForm((f) => (f.labour ? f : { ...f, labour: pick }));
+    })
     .catch(() => setError('Labour list load nahi hui'));
 
   useEffect(() => { loadLabour(); }, []);

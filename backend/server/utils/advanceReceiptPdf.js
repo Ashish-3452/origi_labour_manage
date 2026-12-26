@@ -113,4 +113,4 @@ const writeAdvanceReceipt = (adv, stream) => {
   doc.end();
 };
 
-module.exports = { writeAdvanceReceipt };
+module.exports = { writeAdvanceReceipt, rs, ddmmyyyy, MODE_LABEL };
